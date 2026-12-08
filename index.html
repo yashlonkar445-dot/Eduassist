@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eduassist — AI Academic Command Center</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <div id="login-view" class="login-screen">
+    <div class="login-glow"></div>
+    <div class="login-card">
+      <div class="brand-lockup">
+        <div class="brand-badge">EA</div>
+        <div>
+          <h1>Eduassist</h1>
+          <p>Adaptive Academic &amp; Faculty Command Center</p>
+        </div>
+      </div>
+
+      <div class="role-switch" role="tablist">
+        <button type="button" class="role-btn active" data-role="student" id="role-btn-student">
+          Student Login <span class="hint-tag">5-Digit ID</span>
+        </button>
+        <button type="button" class="role-btn" data-role="teacher" id="role-btn-teacher">
+          Teacher Login <span class="hint-tag">3-Digit ID</span>
+        </button>
+      </div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <label for="login-id-input" id="login-id-label">Enter 5-Digit Student ID</label>
+        <div class="login-input-row">
+          <input
+            type="text"
+            id="login-id-input"
+            maxlength="5"
+            inputmode="numeric"
+            placeholder="e.g. 10001"
+            autocomplete="off"
+            required
+          />
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </div>
+        <p id="login-error" class="login-error hidden"></p>
+      </form>
+
+      <div class="demo-accounts">
+        <div class="demo-title">Quick Demo Logins (Click to Enter)</div>
+        <div id="demo-chips" class="demo-chips"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-lockup compact">
+          <div class="brand-badge">EA</div>
+          <div>
+            <h2>Eduassist</h2>
+            <span class="version-pill">Campus AI</span>
+          </div>
+        </div>
+
+        <div class="user-card" id="sidebar-user-card"></div>
+
+        <nav class="nav-list" id="nav-list">
+          <button type="button" class="nav-item active" data-tab="attendance">
+            <span class="nav-icon">◉</span>
+            <span>Attendance</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="performance">
+            <span class="nav-icon">◈</span>
+            <span>Performance</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="assignments">
+            <span class="nav-icon">◫</span>
+            <span>Assignments</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="schedule">
+            <span class="nav-icon">◷</span>
+            <span>Schedule</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="achievements">
+            <span class="nav-icon">★</span>
+            <span>Achievements</span>
+          </button>
+          <button type="button" class="nav-item nav-ai" data-tab="assistant">
+            <span class="nav-icon">✦</span>
+            <span>AI Eduassistant</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="open-settings-btn">
+          ⚙ AI Key &amp; Settings
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="reset-demo-btn">
+          ↺ Reset Demo Data
+        </button>
+        <button type="button" class="btn btn-outline-danger btn-sm full-w" id="logout-btn">
+          ⎋ Switch User / Logout
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Menu">☰</button>
+          <div>
+            <h1 id="page-title">Attendance</h1>
+            <p id="page-subtitle" class="page-subtitle"></p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div id="teacher-scope-bar" class="teacher-scope-bar hidden">
+            <select id="scope-division" aria-label="Filter Division">
+              <option value="ALL">All Divisions (Overview)</option>
+              <option value="CE">Division CE</option>
+              <option value="ECE">Division ECE</option>
+              <option value="Mech">Division Mech</option>
+            </select>
+            <select id="scope-student" aria-label="Select Student"></select>
+          </div>
+
+          <div class="notif-wrapper">
+            <button type="button" class="notif-bell-btn" id="notif-bell-btn" aria-label="Notifications">
+              🔔 <span class="notif-count hidden" id="notif-count">0</span>
+            </button>
+            <div class="notif-dropdown hidden" id="notif-dropdown">
+              <div class="notif-dropdown-header">
+                <strong>Notifications</strong>
+                <div class="notif-actions">
+                  <button type="button" id="notif-read-all">Mark read</button>
+                  <button type="button" id="notif-clear-all">Clear</button>
+                </div>
+              </div>
+              <div class="notif-list" id="notif-list"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content-area" id="main-content"></main>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER EDUASSISTANT DRAWER ("Need an assist?") -->
+  <div id="assist-drawer" class="assist-drawer hidden">
+    <div class="assist-drawer-header">
+      <div class="assist-title-row">
+        <span class="ai-spark">✦</span>
+        <div>
+          <h3>Eduassistant</h3>
+          <span id="drawer-context-badge" class="drawer-badge">Context Ready</span>
+        </div>
+      </div>
+      <button type="button" class="icon-close-btn" id="close-drawer-btn" aria-label="Close">✕</button>
+    </div>
+    <div class="assist-drawer-body" id="drawer-messages"></div>
+    <form class="assist-drawer-form" id="drawer-form">
+      <input
+        type="text"
+        id="drawer-input"
+        placeholder="Ask follow-up (e.g. 'What if I take 2 days leave?')"
+        autocomplete="off"
+      />
+      <button type="submit" class="btn btn-primary btn-sm">Ask</button>
+    </form>
+  </div>
+
+  <!-- GENERIC MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Modal</h3>
+        <button type="button" class="icon-close-btn" id="modal-close-btn">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- BLACK DARK-THEME TOAST STACK -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script defer src="js/data.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/ai.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

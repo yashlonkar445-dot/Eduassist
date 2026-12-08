@@ -1,0 +1,15 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.vercel/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.log
