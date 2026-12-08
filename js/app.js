@@ -98,7 +98,10 @@
   }
 
   function renderMarkdownLite(text) {
-    const lines = String(text || '').split('\n');
+    const cleanText = AI && typeof AI.sanitizeLatexToUnicode === 'function'
+      ? AI.sanitizeLatexToUnicode(String(text || ''))
+      : String(text || '');
+    const lines = cleanText.split('\n');
     let html = '';
     let inList = false;
     let inCode = false;
@@ -317,19 +320,29 @@
     }
   }
 
-  // --- Modal Helpers ---
+  // --- Modal Helpers (with focus management) ---
+  let lastFocusedEl = null;
 
   function openModal(title, bodyHtml, onMount) {
+    lastFocusedEl = document.activeElement;
     document.getElementById('modal-title').textContent = title;
     const body = document.getElementById('modal-body');
     body.innerHTML = bodyHtml;
     document.getElementById('modal-backdrop').classList.remove('hidden');
     if (typeof onMount === 'function') onMount(body);
+    const firstInput = body.querySelector('input, select, textarea, button') || document.getElementById('modal-close-btn');
+    if (firstInput && typeof firstInput.focus === 'function') firstInput.focus();
   }
 
   function closeModal() {
-    document.getElementById('modal-backdrop').classList.add('hidden');
+    const backdrop = document.getElementById('modal-backdrop');
+    if (backdrop.classList.contains('hidden')) return;
+    backdrop.classList.add('hidden');
     document.getElementById('modal-body').innerHTML = '';
+    if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') {
+      lastFocusedEl.focus();
+      lastFocusedEl = null;
+    }
   }
 
   // --- Auth & Shell ---
@@ -343,7 +356,11 @@
 
     function setRole(role) {
       ui.loginRole = role;
-      roleBtns.forEach((b) => b.classList.toggle('active', b.dataset.role === role));
+      roleBtns.forEach((b) => {
+        const active = b.dataset.role === role;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
       errEl.classList.add('hidden');
       if (role === 'student') {
         idLabel.textContent = 'Enter 5-Digit Student ID';
@@ -505,9 +522,13 @@
   function setActiveTab(tab) {
     ui.activeTab = tab;
     document.querySelectorAll('.nav-item').forEach((n) => {
-      n.classList.toggle('active', n.dataset.tab === tab);
+      const isCurrent = n.dataset.tab === tab;
+      n.classList.toggle('active', isCurrent);
+      if (isCurrent) n.setAttribute('aria-current', 'page');
+      else n.removeAttribute('aria-current');
     });
     document.querySelector('.sidebar')?.classList.remove('open');
+    document.getElementById('mobile-menu-btn')?.setAttribute('aria-expanded', 'false');
 
     const titles = {
       attendance: ['Attendance Tracker', 'Real-time lecture attendance, subject pies & weekly/monthly analytics'],
@@ -664,7 +685,7 @@
 
       ${overviewHtml}
 
-      <div class="kpi-grid">
+      <div class="kpi-grid" aria-live="polite" aria-label="Attendance summary metrics">
         <div class="kpi-card">
           <div class="kpi-label">Overall Attendance</div>
           <div class="kpi-value" style="color:${overallColor}">${att.overallPct}%</div>
@@ -691,9 +712,9 @@
         <div class="card">
           <div class="card-header">
             <h3>${ui.attChartMode === 'weekly' ? 'Weekly Attendance Trend' : 'Monthly Subject Attendance'}</h3>
-            <div class="pill-group">
-              <button type="button" class="pill-btn ${ui.attChartMode === 'weekly' ? 'active' : ''}" data-att-mode="weekly">Weekly</button>
-              <button type="button" class="pill-btn ${ui.attChartMode === 'monthly' ? 'active' : ''}" data-att-mode="monthly">Monthly</button>
+            <div class="pill-group" role="group" aria-label="Attendance chart timeframe">
+              <button type="button" class="pill-btn ${ui.attChartMode === 'weekly' ? 'active' : ''}" data-att-mode="weekly" aria-pressed="${ui.attChartMode === 'weekly'}">Weekly</button>
+              <button type="button" class="pill-btn ${ui.attChartMode === 'monthly' ? 'active' : ''}" data-att-mode="monthly" aria-pressed="${ui.attChartMode === 'monthly'}">Monthly</button>
             </div>
           </div>
           <div id="att-bar-chart"></div>
@@ -713,9 +734,9 @@
       <div class="card">
         <div class="card-header">
           <h3>Lecture-by-Lecture Attendance Log</h3>
-          <div class="pill-group">
-            <button type="button" class="pill-btn ${ui.attSubjectFilter === 'ALL' ? 'active' : ''}" data-att-subj="ALL">All</button>
-            ${D.SUBJECTS.map((s) => `<button type="button" class="pill-btn ${ui.attSubjectFilter === s.id ? 'active' : ''}" data-att-subj="${s.id}">${esc(s.short)}</button>`).join('')}
+          <div class="pill-group" role="group" aria-label="Filter attendance log by subject">
+            <button type="button" class="pill-btn ${ui.attSubjectFilter === 'ALL' ? 'active' : ''}" data-att-subj="ALL" aria-pressed="${ui.attSubjectFilter === 'ALL'}">All</button>
+            ${D.SUBJECTS.map((s) => `<button type="button" class="pill-btn ${ui.attSubjectFilter === s.id ? 'active' : ''}" data-att-subj="${s.id}" aria-pressed="${ui.attSubjectFilter === s.id}" aria-label="Filter by ${esc(s.name)}">${esc(s.short)}</button>`).join('')}
           </div>
         </div>
 
@@ -738,7 +759,7 @@
                 .sort((a, b) => (a.date < b.date ? 1 : -1))
                 .map((row) => {
                   const statusBtn = isTeacher
-                    ? `<button type="button" class="att-toggle-btn ${row.marked ? 'is-marked' : 'is-unmarked'} js-toggle-att" data-session="${row.sessionId}" data-student="${stuId}">
+                    ? `<button type="button" class="att-toggle-btn ${row.marked ? 'is-marked' : 'is-unmarked'} js-toggle-att" data-session="${row.sessionId}" data-student="${stuId}" aria-pressed="${row.marked}" aria-label="${esc(row.subjectName)} ${esc(row.topic)}: ${row.marked ? 'Marked Present, click to unmark' : 'Unmarked Absent, click to mark present'}">
                         ${row.marked ? '✔ Marked (Present)' : '✖ Unmarked (Absent)'}
                        </button>`
                     : `<span class="badge ${row.marked ? 'badge-green' : 'badge-red'}">
@@ -972,7 +993,7 @@
 
       ${divisionOverviewHtml}
 
-      <div class="kpi-grid">
+      <div class="kpi-grid" aria-live="polite" aria-label="Attendance summary metrics">
         <div class="kpi-card">
           <div class="kpi-label">Cumulative GPA (CGPA)</div>
           <div class="kpi-value"><span class="gpa-pill" style="background:${cgpaGrad};font-size:22px;padding:6px 16px;">${ac.cgpa.toFixed(2)} / 10</span></div>
@@ -1012,7 +1033,7 @@
             .map((s) => {
               const selected = s.subjectId === activeSubj.subjectId;
               return `
-                <div class="subject-card ${selected ? 'selected' : ''}" data-perf-subj="${s.subjectId}">
+                <div class="subject-card ${selected ? 'selected' : ''}" data-perf-subj="${s.subjectId}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="Inspect ${esc(s.subjectName)} marks (${s.pct}%)">
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
                     <strong>${esc(s.subjectName)}</strong>
                     <span class="badge ${s.passed ? 'badge-green' : 'badge-red'}">${s.passed ? 'PASS' : 'FAIL'}</span>
@@ -1058,7 +1079,7 @@
                       <td>
                         ${
                           isTeacher
-                            ? `<input type="number" min="0" max="${ex.maxMarks}" step="1" name="${ex.id}" value="${val}" style="width:90px;padding:6px 8px;" />`
+                            ? `<input type="number" min="0" max="${ex.maxMarks}" step="1" name="${ex.id}" value="${val}" aria-label="${esc(activeSubj.subjectName)} ${ex.name} marks out of ${ex.maxMarks}" style="width:90px;padding:6px 8px;" />`
                             : `<strong>${val}</strong>`
                         }
                       </td>
@@ -1094,9 +1115,16 @@
     );
 
     root.querySelectorAll('[data-perf-subj]').forEach((el) => {
-      el.addEventListener('click', () => {
+      const selectSubject = () => {
         ui.perfSubjectId = el.dataset.perfSubj;
         renderPerformanceTab(root);
+      };
+      el.addEventListener('click', selectSubject);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectSubject();
+        }
       });
     });
 
@@ -1254,7 +1282,7 @@
                             <span>Submitted: ${formatDateTime(item.stuState.submittedAt)}</span>
                             ${
                               isTeacher
-                                ? `<button type="button" class="btn btn-xs ${checked ? 'btn-danger' : 'btn-success'} js-toggle-check" data-asg="${item.id}" data-stu="${stuId}">
+                                ? `<button type="button" class="btn btn-xs ${checked ? 'btn-danger' : 'btn-success'} js-toggle-check" data-asg="${item.id}" data-stu="${stuId}" aria-pressed="${checked}" aria-label="${esc(item.title)}: ${checked ? 'Marked checked, click to mark unchecked' : 'Unchecked, click to mark checked'}">
                                     ${checked ? 'Mark Unchecked' : 'Mark Checked'}
                                    </button>`
                                 : `<span>${checked ? 'Evaluated by Faculty' : 'Awaiting Faculty Check'}</span>`
@@ -1303,10 +1331,11 @@
                               isTeacher
                                 ? `<button type="button" class="btn btn-xs ${canManualRemind ? 'btn-danger' : 'btn-ghost'} js-manual-remind"
                                      data-asg="${item.id}" data-stu="${stuId}" ${canManualRemind ? '' : 'disabled'}
+                                     aria-label="${canManualRemind ? `Send manual reminder for ${esc(item.title)}` : `Manual reminder locked for ${esc(item.title)}`}"
                                      title="${canManualRemind ? 'Send manual reminder to student' : 'Auto-alerts (24h/12h/1h) handle reminders before the 1h mark'}">
                                      ${canManualRemind ? '🔔 Send Manual Reminder' : '🔒 Auto-Alerts Active (>1h left)'}
                                    </button>`
-                                : `<button type="button" class="btn btn-xs ${selfDone ? 'btn-success' : 'btn-ghost'} js-self-toggle" data-asg="${item.id}" data-stu="${stuId}">
+                                : `<button type="button" class="btn btn-xs ${selfDone ? 'btn-success' : 'btn-ghost'} js-self-toggle" data-asg="${item.id}" data-stu="${stuId}" aria-pressed="${selfDone}" aria-label="${esc(item.title)}: ${selfDone ? 'Self-marked complete' : 'Mark complete privately'}">
                                      ${selfDone ? '✔ Self-Marked Complete (Private)' : '○ Mark Complete (Private)'}
                                    </button>`
                             }
@@ -1565,7 +1594,8 @@
                   const editable = isTeacher && activeGridKey !== 'TEACHER' && !isBreak;
                   return `
                     <td class="${isBreak ? 'tt-cell-break' : isFree ? 'tt-cell-free' : ''} ${editable ? 'tt-cell-editable js-edit-slot' : ''}"
-                        data-div="${activeGridKey}" data-day="${day}" data-idx="${slotIdx}">
+                        data-div="${activeGridKey}" data-day="${day}" data-idx="${slotIdx}"
+                        ${editable ? `role="button" tabindex="0" aria-label="Edit ${activeGridKey} ${day} ${time} slot: ${esc(cell.label)}"` : ''}>
                       <div class="tt-label">${esc(cell.label)}</div>
                       ${cell.note ? `<div class="tt-note">${esc(cell.note)}</div>` : ''}
                     </td>
@@ -1604,11 +1634,11 @@
                           </div>
                           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <span class="timer-readout" data-timer-id="${b.id}">${formatCountdown(remMs)}</span>
-                            <button type="button" class="btn btn-xs ${b.timerRunning ? 'btn-danger' : 'btn-success'} js-timer-toggle" data-id="${b.id}">
+                            <button type="button" class="btn btn-xs ${b.timerRunning ? 'btn-danger' : 'btn-success'} js-timer-toggle" data-id="${b.id}" aria-pressed="${Boolean(b.timerRunning)}" aria-label="${b.timerRunning ? 'Pause timer' : 'Start timer'} for ${esc(b.title)}">
                               ${b.timerRunning ? 'Pause' : 'Start Timer'}
                             </button>
-                            <button type="button" class="btn btn-xs btn-ghost js-timer-reset" data-id="${b.id}">Reset</button>
-                            <button type="button" class="btn btn-xs btn-outline-danger js-block-del" data-id="${b.id}">✕</button>
+                            <button type="button" class="btn btn-xs btn-ghost js-timer-reset" data-id="${b.id}" aria-label="Reset timer for ${esc(b.title)}">Reset</button>
+                            <button type="button" class="btn btn-xs btn-outline-danger js-block-del" data-id="${b.id}" aria-label="Delete custom schedule block ${esc(b.title)}">✕</button>
                           </div>
                         </div>
                       `;
@@ -1630,7 +1660,7 @@
     });
 
     root.querySelectorAll('.js-edit-slot').forEach((cellEl) => {
-      cellEl.addEventListener('click', () => {
+      const openSlotEditor = () => {
         const div = cellEl.dataset.div;
         const day = cellEl.dataset.day;
         const idx = Number(cellEl.dataset.idx);
@@ -1642,14 +1672,14 @@
           `
           <form id="edit-slot-form" class="form-stack">
             <div class="form-field">
-              <label>Subject / Activity</label>
-              <select name="label">
+              <label for="slot-label-select">Subject / Activity</label>
+              <select id="slot-label-select" name="label">
                 ${choices.map((c) => `<option value="${esc(c)}" ${c === slot.label ? 'selected' : ''}>${esc(c)}</option>`).join('')}
               </select>
             </div>
             <div class="form-field">
-              <label>Change Note / Reason (Sent to ${div} Students)</label>
-              <input type="text" name="note" value="${esc(slot.note)}" placeholder="e.g. Substitution, Extra Class, Lab Prep..." required />
+              <label for="slot-note-input">Change Note / Reason (Sent to ${div} Students)</label>
+              <input id="slot-note-input" type="text" name="note" value="${esc(slot.note)}" placeholder="e.g. Substitution, Extra Class, Lab Prep..." required />
             </div>
             <button type="submit" class="btn btn-primary">Apply &amp; Notify ${div} Students</button>
           </form>
@@ -1678,6 +1708,14 @@
             });
           }
         );
+      };
+
+      cellEl.addEventListener('click', openSlotEditor);
+      cellEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openSlotEditor();
+        }
       });
     });
 
@@ -1820,8 +1858,8 @@
     root.innerHTML = `
       <div class="section-header-bar">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label style="font-size:12px;color:var(--text-secondary);">Viewing Profile:</label>
-          <select id="ach-profile-select">
+          <label for="ach-profile-select" style="font-size:12px;color:var(--text-secondary);">Viewing Profile:</label>
+          <select id="ach-profile-select" aria-label="Select student achievements profile">
             ${D.STUDENTS.map((s) => `<option value="${s.id}" ${s.id === profileStu.id ? 'selected' : ''}>${s.division} — ${esc(s.name)} (${s.id})</option>`).join('')}
           </select>
           ${!isTeacher && profileStu.id !== state.currentUser.id ? `<span class="badge badge-purple">Peer Profile (View Only)</span>` : ''}
@@ -1863,8 +1901,8 @@
                         ${
                           canModify
                             ? `<div style="display:flex;gap:6px;">
-                                <button type="button" class="btn btn-xs btn-ghost js-ach-edit" data-id="${ach.id}">Edit</button>
-                                <button type="button" class="btn btn-xs btn-outline-danger js-ach-del" data-id="${ach.id}">Remove</button>
+                                <button type="button" class="btn btn-xs btn-ghost js-ach-edit" data-id="${ach.id}" aria-label="Edit certificate ${esc(ach.title)}">Edit</button>
+                                <button type="button" class="btn btn-xs btn-outline-danger js-ach-del" data-id="${ach.id}" aria-label="Remove certificate ${esc(ach.title)}">Remove</button>
                                </div>`
                             : `<span style="font-size:11px;color:var(--text-muted);">${isTeacher ? 'Locked (Student Upload)' : 'View Only'}</span>`
                         }
@@ -2015,12 +2053,34 @@
     });
   }
 
+  function renderChatMessages(container, messages, loadingText) {
+    if (!container) return;
+    container.innerHTML = messages
+      .map((m) => {
+        if (m.loading) {
+          return `<div class="chat-msg ai">${esc(loadingText)}</div>`;
+        }
+        if (m.role === 'user') {
+          return `<div class="chat-msg user">${esc(m.text)}</div>`;
+        }
+        return `
+          <div class="chat-msg ai">
+            ${renderMarkdownLite(m.text)}
+            <span class="chat-source-tag">${esc(m.model || 'Eduassist')} • ${esc(m.source || 'local')}</span>
+          </div>
+        `;
+      })
+      .join('');
+    container.scrollTop = container.scrollHeight;
+  }
+
   async function openAssistDrawer(tab) {
     ui.drawerOpen = true;
     ui.drawerTab = tab;
     const drawer = document.getElementById('assist-drawer');
     drawer.classList.remove('hidden');
     document.getElementById('drawer-context-badge').textContent = `${tab.toUpperCase()} CONTEXT LIVE`;
+    document.getElementById('drawer-input')?.focus();
 
     let prompt = DEFAULT_TAB_PROMPTS[tab] || DEFAULT_TAB_PROMPTS.assistant;
     if (state.currentUser.role === 'teacher' && tab === 'schedule') {
@@ -2054,24 +2114,11 @@
   }
 
   function renderDrawerMessages() {
-    const box = document.getElementById('drawer-messages');
-    box.innerHTML = ui.drawerMessages
-      .map((m) => {
-        if (m.loading) {
-          return `<div class="chat-msg ai">Analyzing live academic telemetry...</div>`;
-        }
-        if (m.role === 'user') {
-          return `<div class="chat-msg user">${esc(m.text)}</div>`;
-        }
-        return `
-          <div class="chat-msg ai">
-            ${renderMarkdownLite(m.text)}
-            <span class="chat-source-tag">${esc(m.model || 'Eduassist')} • ${esc(m.source || 'local')}</span>
-          </div>
-        `;
-      })
-      .join('');
-    box.scrollTop = box.scrollHeight;
+    renderChatMessages(
+      document.getElementById('drawer-messages'),
+      ui.drawerMessages,
+      'Analyzing live academic telemetry...'
+    );
   }
 
   function renderAssistantTab(root) {
@@ -2125,29 +2172,18 @@
           <h3>Eduassistant Conversation</h3>
           <button type="button" class="btn btn-xs btn-ghost" id="ai-clear-chat">Clear Chat</button>
         </div>
-        <div id="ai-chat-feed" style="flex:1;overflow-y:auto;max-height:420px;display:flex;flex-direction:column;gap:12px;padding-right:4px;"></div>
+        <div id="ai-chat-feed" aria-live="polite" aria-label="Eduassistant conversation history" style="flex:1;overflow-y:auto;max-height:420px;display:flex;flex-direction:column;gap:12px;padding-right:4px;"></div>
         <form id="ai-main-form" style="display:flex;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);">
-          <input type="text" id="ai-main-input" style="flex:1;" placeholder="Ask about attendance %, weak subjects, mock tests, schedule, or CV bullets..." required />
-          <button type="submit" class="btn btn-primary">Send</button>
+          <label for="ai-main-input" class="sr-only">Ask Eduassistant a question</label>
+          <input type="text" id="ai-main-input" aria-label="Ask Eduassistant a question" style="flex:1;" placeholder="Ask about attendance %, weak subjects, mock tests, schedule, or CV bullets..." required />
+          <button type="submit" class="btn btn-primary" aria-label="Send message">Send</button>
         </form>
       </div>
     `;
 
     const feedEl = document.getElementById('ai-chat-feed');
     function paintFeed() {
-      feedEl.innerHTML = ui.aiChatMessages
-        .map((m) => {
-          if (m.loading) return `<div class="chat-msg ai">Thinking with live academic JSON context...</div>`;
-          if (m.role === 'user') return `<div class="chat-msg user">${esc(m.text)}</div>`;
-          return `
-            <div class="chat-msg ai">
-              ${renderMarkdownLite(m.text)}
-              <span class="chat-source-tag">${esc(m.model || 'Eduassist')} • ${esc(m.source || 'local')}</span>
-            </div>
-          `;
-        })
-        .join('');
-      feedEl.scrollTop = feedEl.scrollHeight;
+      renderChatMessages(feedEl, ui.aiChatMessages, 'Thinking with live academic JSON context...');
     }
     paintFeed();
 
@@ -2213,8 +2249,10 @@
     });
 
     // Mobile drawer menu
-    document.getElementById('mobile-menu-btn').addEventListener('click', () => {
-      document.querySelector('.sidebar').classList.toggle('open');
+    const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+    mobileMenuBtn.addEventListener('click', () => {
+      const isOpen = document.querySelector('.sidebar').classList.toggle('open');
+      mobileMenuBtn.setAttribute('aria-expanded', String(isOpen));
     });
 
     // Teacher scope controls
@@ -2233,12 +2271,25 @@
     const dropdown = document.getElementById('notif-dropdown');
     bellBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      dropdown.classList.toggle('hidden');
+      const isHidden = dropdown.classList.toggle('hidden');
+      bellBtn.setAttribute('aria-expanded', String(!isHidden));
       renderNotificationsBadge();
     });
     document.addEventListener('click', (e) => {
       if (!dropdown.contains(e.target) && e.target !== bellBtn) {
         dropdown.classList.add('hidden');
+        bellBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+        dropdown.classList.add('hidden');
+        bellBtn.setAttribute('aria-expanded', 'false');
+        if (ui.drawerOpen) {
+          ui.drawerOpen = false;
+          document.getElementById('assist-drawer').classList.add('hidden');
+        }
       }
     });
 

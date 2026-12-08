@@ -4,6 +4,8 @@
  * and forwards strictly alternating multi-turn conversation + context to Gemini.
  */
 
+const { sanitizeLatexToUnicode } = require('../js/latex.js');
+
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
@@ -69,7 +71,7 @@ function buildGeminiContents(history, userPrompt, context) {
   }));
 }
 
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   setCorsHeaders(res);
 
   if (req.method === 'OPTIONS') {
@@ -112,7 +114,8 @@ module.exports = async function handler(req, res) {
       `2. If the user asks for a new or different mock test, generate fresh, non-repeating questions tailored to their requested subject (or weakest subject if unspecified), and do not repeat earlier questions from history.`,
       `3. If the user asks a follow-up question or asks for study resources/videos/books/explanations, answer that directly.`,
       `4. Only give attendance calculations, timetable/schedule plans, or CV bullet points when the user asks about them or triggers a section-specific diagnostic.`,
-      `5. Ground scores, CGPA/SGPA, attendance percentages, and deadlines strictly in the provided Live Academic Context JSON.`
+      `5. Ground scores, CGPA/SGPA, attendance percentages, and deadlines strictly in the provided Live Academic Context JSON.`,
+      `6. Formatting rule: NEVER output raw LaTeX ($...$, $$...$$, \\(...\\), \\frac, \\sqrt). Always write clean plain Unicode math and engineering units (e.g., λ₁, x², π²/6, √(LC), ∠30°, Ω, µF, →, ×, ≥).`
     ].join('\n');
 
     const contents = buildGeminiContents(history, userPrompt, context);
@@ -153,19 +156,21 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const reply =
+    const rawReply =
       data?.candidates?.[0]?.content?.parts
         ?.map((part) => part.text || '')
         .join('')
         .trim() || '';
 
-    if (!reply) {
+    if (!rawReply) {
       console.error('[/api/assist] Empty candidate returned by Gemini:', rawText.slice(0, 300));
       return res.status(502).json({
         error: 'Gemini returned an empty response.',
         fallbackRecommended: true
       });
     }
+
+    const reply = sanitizeLatexToUnicode(rawReply);
 
     return res.status(200).json({
       reply,
@@ -180,4 +185,9 @@ module.exports = async function handler(req, res) {
       fallbackRecommended: true
     });
   }
-};
+}
+
+handler.sanitizeLatexToUnicode = sanitizeLatexToUnicode;
+handler.buildGeminiContents = buildGeminiContents;
+
+module.exports = handler;

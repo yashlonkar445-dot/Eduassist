@@ -773,12 +773,20 @@
     return merged.map((t) => ({ role: t.role, parts: [{ text: t.text }] }));
   }
 
+  function sanitizeLatexToUnicode(input) {
+    if (global.EduAssistLatex && typeof global.EduAssistLatex.sanitizeLatexToUnicode === 'function') {
+      return global.EduAssistLatex.sanitizeLatexToUnicode(input);
+    }
+    return typeof input === 'string' ? input : '';
+  }
+
   async function callDirectGemini(overrideKey, prompt, tab, role, context, history = []) {
     const systemInstruction = [
       `You are Eduassistant, an adaptive academic mentor inside Eduassist (Role: ${role}, Tab: ${tab}).`,
       `1. If the user asks for answers or solutions to previous mock test questions, solve those EXACT questions from the conversation history step-by-step.`,
       `2. If the user asks for different/new questions, generate fresh non-repeating questions.`,
-      `3. Only discuss attendance or schedule when explicitly asked.`
+      `3. Only discuss attendance or schedule when explicitly asked.`,
+      `4. NEVER output raw LaTeX ($...$, \\frac, \\sqrt). Always use plain Unicode math and units (λ₁, x², π, Ω, µF, →).`
     ].join('\n');
 
     const contents = buildNormalizedGeminiContents(history, prompt, context);
@@ -801,9 +809,9 @@
     if (!res.ok) {
       throw new Error(data?.error?.message || `Gemini direct error (${res.status})`);
     }
-    const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-    if (!reply) throw new Error('Empty Gemini response');
-    return { reply, source: 'gemini-local-key', model: 'gemini-3.5-flash-lite' };
+    const rawReply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+    if (!rawReply) throw new Error('Empty Gemini response');
+    return { reply: sanitizeLatexToUnicode(rawReply), source: 'gemini-local-key', model: 'gemini-3.5-flash-lite' };
   }
 
   async function askEduassistant({ prompt, tab, history = [], state, currentUser, focusStudentId, focusDivision }) {
@@ -836,7 +844,7 @@
         const actualReply = data?.reply || data?.text;
         if (resp.ok && actualReply) {
           return {
-            reply: actualReply,
+            reply: sanitizeLatexToUnicode(actualReply),
             source: data.source || 'gemini-server',
             model: data.model || 'gemini-3.5-flash-lite'
           };
@@ -881,6 +889,7 @@
   global.EduAssistAI = {
     serializeContext,
     askEduassistant,
-    runLocalAnalyzer
+    runLocalAnalyzer,
+    sanitizeLatexToUnicode
   };
 })(window);
