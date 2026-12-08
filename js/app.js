@@ -2015,8 +2015,12 @@
       role: 'ai',
       text: res.reply,
       source: res.source,
-      model: res.model
+      model: res.model,
+      error: res.error || ''
     };
+    if (res.error) {
+      showToast('/api/assist Error', res.error, 'danger');
+    }
     renderDrawerMessages();
   }
 
@@ -2048,6 +2052,7 @@
     if (ui.aiChatMessages.length === 0) {
       ui.aiChatMessages.push({
         role: 'ai',
+        isWelcome: true,
         text: isTeacher
           ? `Hello **${D.TEACHER.name}**! I have live access to CE, ECE, and Mech attendance, UT1–SEM2 marks, timetables, and assignments. Pick a quick prompt below or ask anything.`
           : `Hi **${D.getStudentById(state.currentUser.id).name}**! I'm **Eduassistant**, synced with your live attendance, CGPA/SGPA, timetable, assignments, and certificates. How can I help you optimize today?`,
@@ -2137,8 +2142,12 @@
         role: 'ai',
         text: res.reply,
         model: res.model,
-        source: res.source
+        source: res.source,
+        error: res.error || ''
       };
+      if (res.error) {
+        showToast('/api/assist Error', res.error, 'danger');
+      }
       paintFeed();
     }
 
@@ -2249,8 +2258,12 @@
         role: 'ai',
         text: res.reply,
         source: res.source,
-        model: res.model
+        model: res.model,
+        error: res.error || ''
       };
+      if (res.error) {
+        showToast('/api/assist Error', res.error, 'danger');
+      }
       renderDrawerMessages();
     });
 

@@ -1,7 +1,7 @@
 /**
  * Eduassist Vercel Serverless Endpoint: /api/assist
  * Reads process.env.GEMINI_API_KEY on the server (never hardcoded in repo)
- * and forwards multi-turn conversation + live academic context to Gemini.
+ * and forwards strictly alternating multi-turn conversation + context to Gemini.
  */
 
 const GEMINI_ENDPOINT =
@@ -11,6 +11,62 @@ function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+/**
+ * Gemini generateContent requires `contents` to:
+ * 1) Start with role 'user' (never 'model')
+ * 2) Alternate cleanly between 'user' and 'model'
+ * 3) End with the current 'user' prompt
+ */
+function buildGeminiContents(history, userPrompt, context) {
+  const rawTurns = [];
+
+  if (Array.isArray(history)) {
+    history.slice(-12).forEach((item) => {
+      if (!item || item.loading || item.isWelcome) return;
+      const text = String(item.text || item.content || '').trim();
+      if (!text) return;
+      const role = item.role === 'ai' || item.role === 'assistant' || item.role === 'model' ? 'model' : 'user';
+      rawTurns.push({ role, text });
+    });
+  }
+
+  // Drop leading 'model' turns so conversation starts with 'user'
+  while (rawTurns.length > 0 && rawTurns[0].role === 'model') {
+    rawTurns.shift();
+  }
+
+  // Ensure the current prompt is the final 'user' turn
+  const lastRaw = rawTurns[rawTurns.length - 1];
+  if (!lastRaw || lastRaw.role !== 'user' || lastRaw.text !== userPrompt) {
+    rawTurns.push({ role: 'user', text: userPrompt });
+  }
+
+  // Merge consecutive turns of the same role
+  const merged = [];
+  rawTurns.forEach((turn) => {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.text = `${prev.text}\n\n${turn.text}`;
+    } else {
+      merged.push({ role: turn.role, text: turn.text });
+    }
+  });
+
+  const contextHeader =
+    context && Object.keys(context).length
+      ? `[Live Academic Context JSON]\n${JSON.stringify(context)}\n\n`
+      : '';
+
+  if (merged.length > 0 && contextHeader) {
+    merged[0].text = `${contextHeader}${merged[0].text}`;
+  }
+
+  return merged.map((t) => ({
+    role: t.role,
+    parts: [{ text: t.text }]
+  }));
 }
 
 module.exports = async function handler(req, res) {
@@ -42,8 +98,9 @@ module.exports = async function handler(req, res) {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
+      console.error('[/api/assist] Missing process.env.GEMINI_API_KEY');
       return res.status(503).json({
-        error: 'Missing GEMINI_API_KEY on server.',
+        error: 'GEMINI_API_KEY is not configured in server environment variables.',
         fallbackRecommended: true
       });
     }
@@ -53,43 +110,12 @@ module.exports = async function handler(req, res) {
       `Follow these rules strictly:`,
       `1. If the user asks for answers, solutions, or explanations to earlier mock test or practice questions, solve and answer those EXACT questions from the conversation history step-by-step. Do NOT switch to attendance or schedule advice.`,
       `2. If the user asks for a new or different mock test, generate fresh, non-repeating questions tailored to their requested subject (or weakest subject if unspecified), and do not repeat earlier questions from history.`,
-      `3. Only give attendance calculations, timetable/schedule plans, or CV bullet points when the user asks about them or triggers a section-specific diagnostic.`,
-      `4. Always ground scores, CGPA/SGPA, attendance percentages, and deadlines strictly in the provided Student/Faculty Context JSON.`
+      `3. If the user asks a follow-up question or asks for study resources/videos/books/explanations, answer that directly.`,
+      `4. Only give attendance calculations, timetable/schedule plans, or CV bullet points when the user asks about them or triggers a section-specific diagnostic.`,
+      `5. Ground scores, CGPA/SGPA, attendance percentages, and deadlines strictly in the provided Live Academic Context JSON.`
     ].join('\n');
 
-    const recentHistory = Array.isArray(history) ? history.slice(-10) : [];
-    const contents = [];
-
-    // Prepend live academic context in the first user turn
-    const contextHeader = Object.keys(context).length
-      ? `[Live Academic Context JSON]\n${JSON.stringify(context)}\n\n`
-      : '';
-
-    recentHistory.forEach((item, idx) => {
-      const text = String(item.text || item.content || '').trim();
-      if (!text || item.loading) return;
-      const geminiRole = item.role === 'ai' || item.role === 'assistant' ? 'model' : 'user';
-      contents.push({
-        role: geminiRole,
-        parts: [{ text: idx === 0 && geminiRole === 'user' ? `${contextHeader}${text}` : text }]
-      });
-    });
-
-    // Ensure current prompt is the final user turn (avoid duplicating if already in history)
-    const lastContent = contents[contents.length - 1];
-    if (
-      !lastContent ||
-      lastContent.role !== 'user' ||
-      !lastContent.parts[0].text.endsWith(userPrompt)
-    ) {
-      const prefix = contents.length === 0 ? contextHeader : '';
-      contents.push({
-        role: 'user',
-        parts: [{ text: `${prefix}${userPrompt}` }]
-      });
-    } else if (contents.length === 1 && contextHeader && !lastContent.parts[0].text.startsWith('[')) {
-      lastContent.parts[0].text = `${contextHeader}${lastContent.parts[0].text}`;
-    }
+    const contents = buildGeminiContents(history, userPrompt, context);
 
     const upstream = await fetch(GEMINI_ENDPOINT, {
       method: 'POST',
@@ -104,15 +130,25 @@ module.exports = async function handler(req, res) {
         contents,
         generationConfig: {
           temperature: 0.65,
-          maxOutputTokens: 1200
+          maxOutputTokens: 1400
         }
       })
     });
 
-    const data = await upstream.json();
+    const rawText = await upstream.text();
+    let data = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = { rawText };
+    }
+
     if (!upstream.ok) {
+      const errMsg = data?.error?.message || `Gemini API error (${upstream.status})`;
+      console.error('[/api/assist] Gemini upstream failure:', upstream.status, errMsg);
       return res.status(upstream.status).json({
-        error: data?.error?.message || `Gemini API error (${upstream.status})`,
+        error: errMsg,
+        status: upstream.status,
         fallbackRecommended: true
       });
     }
@@ -124,8 +160,9 @@ module.exports = async function handler(req, res) {
         .trim() || '';
 
     if (!reply) {
+      console.error('[/api/assist] Empty candidate returned by Gemini:', rawText.slice(0, 300));
       return res.status(502).json({
-        error: 'Empty response returned by Gemini.',
+        error: 'Gemini returned an empty response.',
         fallbackRecommended: true
       });
     }
@@ -137,6 +174,7 @@ module.exports = async function handler(req, res) {
       source: 'gemini-server'
     });
   } catch (err) {
+    console.error('[/api/assist] Unhandled error:', err);
     return res.status(500).json({
       error: err?.message || 'Unexpected server error.',
       fallbackRecommended: true

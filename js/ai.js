@@ -673,26 +673,44 @@
     ].join('\n');
   }
 
+  function analyzeResources(prompt, context, history = []) {
+    const requested = detectSubjectFromText(prompt);
+    const lastMock = findLastMockTestInHistory(history);
+    const ac = context.academics;
+    const weakest = ac ? [...ac.subjects].sort((a, b) => a.pct - b.pct)[0].subjectId : 'math';
+    const subjId = requested || lastMock?.subjId || weakest;
+    const bank = STUDY_BANK[subjId] || STUDY_BANK.math;
+
+    return [
+      `### Study Resources & Topic Guide — ${bank.name}`,
+      `- **Key Exam Topics:** ${bank.topics.join(' • ')}`,
+      `- **Recommended Approach:** ${bank.resources}`,
+      `- **Practice Tip:** Ask *"give me a mock test for ${bank.name}"* or *"give me the answers"* to test yourself on these exact concepts.`
+    ].join('\n');
+  }
+
   function runLocalAnalyzer(tab, prompt, context, history = []) {
     const lower = (prompt || '').toLowerCase();
+    const isFollowUp =
+      Array.isArray(history) && history.some((m) => m && !m.isWelcome && m.role === 'user');
 
-    // Prompt-first intent detection (overrides tab when user explicitly asks for something specific!)
-    let effectiveTab = tab;
+    // Follow-up turns MUST NOT silently default to attendance/schedule templates unless explicitly asked
+    let effectiveTab = isFollowUp ? 'followup' : tab;
 
     if (/\b(answer|answers|solution|solutions|solve|explain|key)\b/.test(lower)) {
       effectiveTab = 'performance';
-    } else if (/\b(mock|quiz|test|question|questions|practice)\b/.test(lower) || detectSubjectFromText(prompt)) {
-      if (!/attend|leave|bunk|timetable|schedule/.test(lower)) {
-        effectiveTab = 'performance';
-      }
-    } else if (/attend|leave|bunk|75%|absent|present/.test(lower)) {
-      effectiveTab = 'attendance';
-    } else if (/cgpa|sgpa|mark|exam|score|weak|study|ut1|sem/.test(lower)) {
+    } else if (/\b(mock|quiz|test|question|questions|practice)\b/.test(lower)) {
       effectiveTab = 'performance';
-    } else if (/sched|timetable|slot|extra class|planner|gym|club/.test(lower)) {
+    } else if (/\b(video|videos|book|books|resource|resources|youtube|notes|tutorial|syllabus|topic|topics)\b/.test(lower)) {
+      effectiveTab = 'resources';
+    } else if (/\b(attend|attendance|leave|bunk|75%|absent|present)\b/.test(lower)) {
+      effectiveTab = 'attendance';
+    } else if (/\b(sched|schedule|timetable|slot|extra class|planner|gym|club)\b/.test(lower)) {
       effectiveTab = 'schedule';
-    } else if (/cert|award|cv|resume|achiev|linkedin/.test(lower)) {
+    } else if (/\b(cert|certificate|award|cv|resume|achiev|achievements|linkedin)\b/.test(lower)) {
       effectiveTab = 'achievements';
+    } else if (/\b(cgpa|sgpa|mark|marks|exam|score|scores|weak|study|ut1|ut2|ut3|ut4|sem1|sem2)\b/.test(lower) || detectSubjectFromText(prompt)) {
+      effectiveTab = 'performance';
     }
 
     switch (effectiveTab) {
@@ -700,13 +718,59 @@
         return analyzeAttendance(prompt, context);
       case 'performance':
         return analyzePerformance(prompt, context, history);
+      case 'resources':
+        return analyzeResources(prompt, context, history);
       case 'schedule':
         return analyzeSchedule(prompt, context);
       case 'achievements':
         return analyzeAchievements(prompt, context);
+      case 'followup': {
+        const lastMock = findLastMockTestInHistory(history);
+        if (lastMock && /what|how|why|more|detail|help|hint/i.test(lower)) {
+          return formatMockAnswers(lastMock.subjId, lastMock.setIdx);
+        }
+        return analyzeGeneral(prompt, context);
+      }
       default:
         return analyzeGeneral(prompt, context);
     }
+  }
+
+  function buildNormalizedGeminiContents(history, prompt, context) {
+    const rawTurns = [];
+    (Array.isArray(history) ? history : []).slice(-12).forEach((m) => {
+      if (!m || m.loading || m.isWelcome) return;
+      const text = String(m.text || m.content || '').trim();
+      if (!text) return;
+      const role = m.role === 'ai' || m.role === 'assistant' || m.role === 'model' ? 'model' : 'user';
+      rawTurns.push({ role, text });
+    });
+
+    while (rawTurns.length > 0 && rawTurns[0].role === 'model') {
+      rawTurns.shift();
+    }
+
+    const last = rawTurns[rawTurns.length - 1];
+    if (!last || last.role !== 'user' || last.text !== prompt) {
+      rawTurns.push({ role: 'user', text: prompt });
+    }
+
+    const merged = [];
+    rawTurns.forEach((turn) => {
+      const prev = merged[merged.length - 1];
+      if (prev && prev.role === turn.role) {
+        prev.text = `${prev.text}\n\n${turn.text}`;
+      } else {
+        merged.push({ role: turn.role, text: turn.text });
+      }
+    });
+
+    const contextHeader = `[Live Academic Context JSON]\n${JSON.stringify(context)}\n\n`;
+    if (merged.length > 0) {
+      merged[0].text = `${contextHeader}${merged[0].text}`;
+    }
+
+    return merged.map((t) => ({ role: t.role, parts: [{ text: t.text }] }));
   }
 
   async function callDirectGemini(overrideKey, prompt, tab, role, context, history = []) {
@@ -717,20 +781,7 @@
       `3. Only discuss attendance or schedule when explicitly asked.`
     ].join('\n');
 
-    const contextHeader = `[Live Academic Context JSON]\n${JSON.stringify(context)}\n\n`;
-    const recent = (Array.isArray(history) ? history : []).filter((m) => !m.loading && (m.text || m.content)).slice(-10);
-    const contents = recent.map((m, idx) => ({
-      role: m.role === 'ai' || m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: idx === 0 && m.role === 'user' ? `${contextHeader}${m.text || m.content}` : (m.text || m.content) }]
-    }));
-
-    const last = contents[contents.length - 1];
-    if (!last || last.role !== 'user' || !last.parts[0].text.endsWith(prompt)) {
-      contents.push({
-        role: 'user',
-        parts: [{ text: `${contents.length === 0 ? contextHeader : ''}${prompt}` }]
-      });
-    }
+    const contents = buildNormalizedGeminiContents(history, prompt, context);
 
     const res = await fetch(DIRECT_GEMINI_URL, {
       method: 'POST',
@@ -741,11 +792,15 @@
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents,
-        generationConfig: { temperature: 0.65, maxOutputTokens: 1200 }
+        generationConfig: { temperature: 0.65, maxOutputTokens: 1400 }
       })
     });
-    if (!res.ok) throw new Error(`Gemini direct error (${res.status})`);
-    const data = await res.json();
+    const rawText = await res.text();
+    let data = {};
+    try { data = JSON.parse(rawText); } catch { data = {}; }
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Gemini direct error (${res.status})`);
+    }
     const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
     if (!reply) throw new Error('Empty Gemini response');
     return { reply, source: 'gemini-local-key', model: 'gemini-2.5-flash' };
@@ -753,7 +808,12 @@
 
   async function askEduassistant({ prompt, tab, history = [], state, currentUser, focusStudentId, focusDivision }) {
     const context = serializeContext(state, currentUser, focusStudentId, focusDivision);
-    let fallbackReason = 'Offline / Static Mode';
+    const cleanHistory = (Array.isArray(history) ? history : [])
+      .filter((m) => m && !m.loading && !m.isWelcome && (m.text || m.content))
+      .slice(-12)
+      .map((m) => ({ role: m.role, text: m.text || m.content }));
+
+    let serverError = '';
 
     // 1. Try Vercel Serverless Endpoint /api/assist (only when served over HTTP/HTTPS)
     if (global.location && /^https?:/.test(global.location.protocol)) {
@@ -765,24 +825,27 @@
             prompt,
             tab,
             role: currentUser.role,
-            history: (Array.isArray(history) ? history : [])
-              .filter((m) => !m.loading && (m.text || m.content))
-              .slice(-10)
-              .map((m) => ({ role: m.role, text: m.text || m.content })),
+            history: cleanHistory,
             context
           })
         });
-        const data = await resp.json().catch(() => ({}));
-        if (resp.ok && data && data.reply) {
+        const rawText = await resp.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch { data = {}; }
+
+        const actualReply = data?.reply || data?.text;
+        if (resp.ok && actualReply) {
           return {
-            reply: data.reply,
+            reply: actualReply,
             source: data.source || 'gemini-server',
             model: data.model || 'gemini-2.5-flash'
           };
         }
-        fallbackReason = data?.error || `Server ${resp.status}`;
-      } catch {
-        fallbackReason = 'No /api/assist backend';
+        serverError = data?.error || `HTTP ${resp.status}${rawText ? `: ${rawText.slice(0, 140)}` : ''}`;
+        console.error('[Eduassist /api/assist error]', resp.status, serverError, data);
+      } catch (err) {
+        serverError = err?.message || 'Network error calling /api/assist';
+        console.error('[Eduassist /api/assist fetch failed]', err);
       }
     }
 
@@ -790,16 +853,27 @@
     const overrideKey = global.EduAssistData.getGeminiOverrideKey();
     if (overrideKey) {
       try {
-        return await callDirectGemini(overrideKey, prompt, tab, currentUser.role, context, history);
+        return await callDirectGemini(overrideKey, prompt, tab, currentUser.role, context, cleanHistory);
       } catch (err) {
-        fallbackReason = err?.message || 'Local key error';
+        serverError = `${serverError ? serverError + ' | ' : ''}${err?.message || 'Local key error'}`;
+        console.error('[Eduassist direct Gemini error]', err);
       }
     }
 
-    // 3. Automatic Multi-Turn Smart Rule-Based Analyzer Fallback
+    // 3. Surface real error message cleanly (if /api/assist failed) + smart follow-up Q&A fallback
+    const fallbackBody = runLocalAnalyzer(tab, prompt, context, cleanHistory);
+    if (serverError) {
+      return {
+        reply: `**⚠️ /api/assist Error:** ${serverError}\n\n---\n\n${fallbackBody}`,
+        source: 'error-with-fallback',
+        model: 'Eduassist Local Fallback',
+        error: serverError
+      };
+    }
+
     return {
-      reply: runLocalAnalyzer(tab, prompt, context, history),
-      source: `Smart Fallback (${fallbackReason})`,
+      reply: fallbackBody,
+      source: 'Offline Smart Analyzer',
       model: 'Eduassist Local Engine'
     };
   }
