@@ -11,7 +11,33 @@
   const C = global.EduAssistCharts;
   const AI = global.EduAssistAI;
 
+  const SESSION_STORAGE_KEY = 'eduassist_tab_session_v1';
+
+  function loadTabSession() {
+    try {
+      const raw = global.sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.role && parsed.id ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveTabSession(user) {
+    try {
+      if (user) {
+        global.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
+      } else {
+        global.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   let state = D.loadState();
+  state.currentUser = loadTabSession();
 
   // Ephemeral UI State
   let ui = {
@@ -369,6 +395,9 @@
     const errEl = document.getElementById('login-error');
     errEl.classList.add('hidden');
 
+    // Reload latest shared campus data from localStorage while keeping per-tab session in sessionStorage
+    state = D.loadState();
+
     if (role === 'student') {
       if (!/^\d{5}$/.test(id)) {
         errEl.textContent = 'Student login must be a valid 5-digit ID (e.g. 10001, 10002, 20001...).';
@@ -400,7 +429,7 @@
       ui.schedView = 'TEACHER';
     }
 
-    D.saveState(state);
+    saveTabSession(state.currentUser);
     enterApp();
   }
 
@@ -416,7 +445,7 @@
 
   function logout() {
     state.currentUser = null;
-    D.saveState(state);
+    saveTabSession(null);
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('assist-drawer').classList.add('hidden');
     document.getElementById('login-view').classList.remove('hidden');
@@ -2314,13 +2343,35 @@
 
     // Reset Demo Data
     document.getElementById('reset-demo-btn').addEventListener('click', () => {
-      const curUser = state.currentUser;
+      const curUser = loadTabSession();
       state = D.resetState();
       state.currentUser = curUser;
-      D.saveState(state);
       ui.aiChatMessages = [];
       showToast('Demo Reset', 'All sample data restored to initial state.', 'info');
       runBackgroundChecks();
+      renderActiveTab();
+    });
+
+    // Cross-tab synchronization: reload shared localStorage data while preserving per-tab sessionStorage login
+    global.addEventListener('storage', (e) => {
+      if (e.key && e.key !== 'eduassist_state_v1') return;
+      const tabUser = loadTabSession();
+      const prevNotifIds = new Set((state.notifications || []).map((n) => n.id));
+      state = D.loadState();
+      state.currentUser = tabUser;
+
+      if (!state.currentUser) return;
+
+      // Surface any brand-new notifications created in another tab (e.g., Teacher -> Student)
+      const incomingNotifs = (state.notifications || []).filter(
+        (n) => !prevNotifIds.has(n.id) && !n.read && isNotificationForCurrentUser(n)
+      );
+      incomingNotifs.slice(0, 3).forEach((n) => {
+        showToast(n.title, n.message, n.type || 'info');
+      });
+
+      renderNotificationsBadge();
+      renderTeacherScopeBar();
       renderActiveTab();
     });
 
