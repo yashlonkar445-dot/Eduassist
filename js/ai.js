@@ -10,7 +10,7 @@
   'use strict';
 
   const DIRECT_GEMINI_URL =
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
   function serializeContext(state, currentUser, focusStudentId, focusDivision) {
     const D = global.EduAssistData;
@@ -803,7 +803,7 @@
     }
     const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
     if (!reply) throw new Error('Empty Gemini response');
-    return { reply, source: 'gemini-local-key', model: 'gemini-2.5-flash' };
+    return { reply, source: 'gemini-local-key', model: 'gemini-3.5-flash-lite' };
   }
 
   async function askEduassistant({ prompt, tab, history = [], state, currentUser, focusStudentId, focusDivision }) {
@@ -838,7 +838,7 @@
           return {
             reply: actualReply,
             source: data.source || 'gemini-server',
-            model: data.model || 'gemini-2.5-flash'
+            model: data.model || 'gemini-3.5-flash-lite'
           };
         }
         serverError = data?.error || `HTTP ${resp.status}${rawText ? `: ${rawText.slice(0, 140)}` : ''}`;

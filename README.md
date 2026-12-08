@@ -41,7 +41,7 @@ College students struggle to manage lectures, assignments, examinations, attenda
 
 4. **Hybrid AI Architecture (`api/assist.js` + `js/ai.js`):**
    - Serializes the active user's live attendance, exam marks, CGPA/SGPA, timetable, assignments, and achievements as JSON context.
-   - Calls `POST /api/assist` (which reads `process.env.GEMINI_API_KEY` server-side and invokes `gemini-3.8-flash:generateContent`).
+   - Calls `POST /api/assist` (which reads `process.env.GEMINI_API_KEY` server-side and invokes `gemini-3.5-flash-lite:generateContent`).
    - Supports an optional browser-only backup Gemini key saved exclusively in `localStorage`.
    - Automatically falls back to a built-in **Smart Rule-Based Analyzer** when offline or unconfigured (computing exact 75% attendance recovery math, leave buffers, weak-subject mock quizzes, student-first extra-class slot intersections, and ATS CV bullets).
 
@@ -52,7 +52,7 @@ College students struggle to manage lectures, assignments, examinations, attenda
 - **Frontend:** Vanilla HTML5, CSS3 (Black & Purple SaaS design system), Modular JavaScript (ES6+, zero build bloat)
 - **Data Visualization:** Custom lightweight SVG Pie & Bar charts (`js/charts.js`)
 - **State Persistence:** Browser `localStorage` (`eduassist_state_v1`)
-- **AI Backend:** Vercel Serverless Function (`api/assist.js`, Node.js `fetch` -> Google Gemini API `gemini-3.8-flash`)
+- **AI Backend:** Vercel Serverless Function (`api/assist.js`, Node.js `fetch` -> Google Gemini API `gemini-3.5-flash-lite`)
 - **Deployment Target:** Vercel (Static + Serverless Functions)
 
 ---

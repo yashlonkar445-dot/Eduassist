@@ -5,7 +5,7 @@
  */
 
 const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -170,7 +170,7 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       reply,
       text: reply,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       source: 'gemini-server'
     });
   } catch (err) {
