@@ -75,6 +75,8 @@
     const lines = String(text || '').split('\n');
     let html = '';
     let inList = false;
+    let inCode = false;
+    let codeBuf = [];
 
     const inlineFmt = (s) =>
       esc(s)
@@ -84,6 +86,21 @@
 
     lines.forEach((raw) => {
       const line = raw.trimEnd();
+      if (line.trim().startsWith('```')) {
+        if (inList) { html += '</ul>'; inList = false; }
+        if (!inCode) {
+          inCode = true;
+          codeBuf = [];
+        } else {
+          inCode = false;
+          html += `<pre class="ai-code"><code>${esc(codeBuf.join('\n'))}</code></pre>`;
+        }
+        return;
+      }
+      if (inCode) {
+        codeBuf.push(raw);
+        return;
+      }
       if (line.startsWith('#### ')) {
         if (inList) { html += '</ul>'; inList = false; }
         html += `<h4>${inlineFmt(line.slice(5))}</h4>`;
@@ -100,6 +117,9 @@
         html += `<p>${inlineFmt(line)}</p>`;
       }
     });
+    if (inCode && codeBuf.length) {
+      html += `<pre class="ai-code"><code>${esc(codeBuf.join('\n'))}</code></pre>`;
+    }
     if (inList) html += '</ul>';
     return `<div class="ai-md">${html}</div>`;
   }
@@ -1984,6 +2004,7 @@
     const res = await AI.askEduassistant({
       prompt,
       tab,
+      history: [],
       state,
       currentUser: state.currentUser,
       focusStudentId: getFocusedStudentId(),
@@ -2097,6 +2118,7 @@
     paintFeed();
 
     async function sendMainPrompt(promptText, tabHint = 'assistant') {
+      const priorHistory = ui.aiChatMessages.slice();
       ui.aiChatMessages.push({ role: 'user', text: promptText });
       ui.aiChatMessages.push({ role: 'ai', loading: true });
       paintFeed();
@@ -2104,6 +2126,7 @@
       const res = await AI.askEduassistant({
         prompt: promptText,
         tab: tabHint,
+        history: priorHistory,
         state,
         currentUser: state.currentUser,
         focusStudentId: getFocusedStudentId(),
@@ -2207,6 +2230,7 @@
       const txt = inp.value.trim();
       if (!txt) return;
       inp.value = '';
+      const priorHistory = ui.drawerMessages.slice();
       ui.drawerMessages.push({ role: 'user', text: txt });
       ui.drawerMessages.push({ role: 'ai', loading: true });
       renderDrawerMessages();
@@ -2214,6 +2238,7 @@
       const res = await AI.askEduassistant({
         prompt: txt,
         tab: ui.drawerTab,
+        history: priorHistory,
         state,
         currentUser: state.currentUser,
         focusStudentId: getFocusedStudentId(),
