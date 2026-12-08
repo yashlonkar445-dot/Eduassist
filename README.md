@@ -1,7 +1,7 @@
 # Eduassist
 
 **Chosen Vertical:** `Campus`  
-**Live Application URL:** `https://your-app.vercel.app`
+**Live Application URL:** [https://eduassistfinalissima.vercel.app]
 
 ---
 
